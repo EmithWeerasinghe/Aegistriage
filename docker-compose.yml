@@ -1,0 +1,51 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: aegistriage-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - TRIAGE_MODE=${TRIAGE_MODE:-mock}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.1:8b}
+      - DATABASE_URL=sqlite:///./data/aegistriage.db
+      - PREFILTER_MIN_LEVEL=${PREFILTER_MIN_LEVEL:-5}
+      - DEDUP_WINDOW_SECONDS=${DEDUP_WINDOW_SECONDS:-300}
+      - CONTEXT_WINDOW_MINUTES=${CONTEXT_WINDOW_MINUTES:-15}
+    volumes:
+      - aegis_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: aegistriage-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  simulator:
+    build:
+      context: ./simulator
+      dockerfile: Dockerfile
+    container_name: aegistriage-simulator
+    environment:
+      - BACKEND_URL=http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    command: ["python", "replay.py", "--mode", "stream", "--interval", "60"]
+
+volumes:
+  aegis_data:
